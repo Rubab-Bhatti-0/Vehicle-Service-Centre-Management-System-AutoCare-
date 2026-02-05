@@ -1,0 +1,668 @@
+<script>
+// Payments page specific code
+const Payments = {
+    allPayments: [],
+    filteredPayments: [],
+    methodChart: null,
+    paymentMethods: [],
+    
+    async loadPayments() {
+        try {
+            console.log("📊 Loading payments data...");
+            
+            // Load all payments
+            const response = await fetch('/api/payments/');
+            this.allPayments = await response.json();
+            this.filteredPayments = [...this.allPayments];
+            console.log("💰 Payments loaded:", this.allPayments.length);
+            
+            // Load today's summary
+            await this.loadTodaySummary();
+            
+            // Load payment methods summary for chart
+            await this.loadPaymentMethods();
+            
+            // Update stats and render
+            this.updateStats();
+            this.renderTable();
+            this.renderCharts();
+            
+        } catch (error) {
+            console.error('Error loading payments:', error);
+            this.showError('Failed to load payments data');
+        }
+    },
+    
+    async loadTodaySummary() {
+        try {
+            console.log("📅 Loading today's summary...");
+            const response = await fetch('/api/reports/today-summary');
+            
+            // Check if response is OK
+            if (!response.ok) {
+                throw new Error(`API Error: ${response.status}`);
+            }
+            
+            const todayData = await response.json();
+            console.log("✅ Today's summary API response:", todayData);
+            
+            // Check if data is valid
+            if (!todayData) {
+                console.error("❌ Today's summary data is null/undefined");
+                throw new Error("No data received from API");
+            }
+            
+            const todayIncome = parseFloat(todayData.total_income || 0);
+            const totalTransactions = todayData.total_transactions || 0;
+            
+            console.log("📊 Today's stats:", { todayIncome, totalTransactions });
+            
+            // Update today's income in stats
+            document.getElementById('todayIncome').textContent = 
+                `$${todayIncome.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+            
+            // Update today's summary box
+            const todaySummary = document.getElementById('todaySummary');
+            const avgAmount = totalTransactions > 0 ? (todayIncome / totalTransactions) : 0;
+            
+            let summaryHTML = `
+                <div style="padding: 10px;">
+                    <div style="font-size: 32px; font-weight: bold; color: #2ecc71; margin-bottom: 5px;">
+                        $${todayIncome.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                    </div>
+                    <div style="color: #95a5a6; margin-bottom: 15px; font-size: 14px;">
+                        <i class="fas fa-calendar-day"></i> ${todayData.date || new Date().toISOString().split('T')[0]}
+                    </div>
+                    <div style="background: #f8f9fa; padding: 15px; border-radius: 8px;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                            <span style="color: #6c757d;"><i class="fas fa-exchange-alt"></i> Transactions:</span>
+                            <span style="font-weight: 600; color: #3498db;">${totalTransactions}</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;">
+                            <span style="color: #6c757d;"><i class="fas fa-dollar-sign"></i> Avg. Amount:</span>
+                            <span style="font-weight: 600; color: #27ae60;">
+                                $${avgAmount.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                            </span>
+                        </div>
+                    </div>
+            `;
+            
+            // Add methods breakdown if available
+            if (todayData.methods && Array.isArray(todayData.methods) && todayData.methods.length > 0) {
+                summaryHTML += `
+                    <div style="margin-top: 15px; font-size: 12px; color: #95a5a6;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 4px; font-weight: 600;">
+                            <span>Methods used today:</span>
+                        </div>
+                        ${todayData.methods.map(method => `
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 3px; padding: 3px 0; border-bottom: 1px solid #f1f3f4;">
+                                <span>${method.payment_method || 'Unknown'}:</span>
+                                <span style="font-weight: 500;">${method.method_count || 0} txns</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } else {
+                console.log("ℹ️ No method breakdown available for today");
+            }
+            
+            summaryHTML += `</div>`;
+            todaySummary.innerHTML = summaryHTML;
+            
+            console.log("✅ Today's summary updated successfully");
+            
+        } catch (error) {
+            console.error('❌ Error loading today summary:', error);
+            console.error('Error details:', error.message);
+            
+            // Show error in the summary box
+            const todaySummary = document.getElementById('todaySummary');
+            todaySummary.innerHTML = `
+                <div style="text-align: center; padding: 20px; color: #e74c3c;">
+                    <i class="fas fa-exclamation-triangle fa-2x" style="margin-bottom: 10px;"></i><br>
+                    <div style="font-weight: 600; margin-bottom: 5px;">Failed to load today's summary</div>
+                    <small style="color: #95a5a6;">${error.message || 'API Error'}</small>
+                </div>
+            `;
+            
+            // Set today's income to 0 in stats
+            document.getElementById('todayIncome').textContent = '$0.00';
+        }
+    },
+    
+    async loadPaymentMethods() {
+        try {
+            console.log("💳 Loading payment methods...");
+            const response = await fetch('/api/reports/payment-methods-summary');
+            
+            if (!response.ok) {
+                throw new Error(`Payment methods API Error: ${response.status}`);
+            }
+            
+            this.paymentMethods = await response.json();
+            console.log("✅ Payment methods loaded:", this.paymentMethods?.length || 0);
+            
+        } catch (error) {
+            console.error('❌ Error loading payment methods:', error);
+            this.paymentMethods = [];
+        }
+    },
+    
+    updateStats() {
+        console.log("📈 Updating stats...");
+        
+        // Calculate total revenue from all payments
+        const totalRevenue = this.allPayments.reduce((sum, p) => sum + (parseFloat(p.amount_paid) || 0), 0);
+        
+        // Calculate cash and card payments
+        const cashPayments = this.allPayments
+            .filter(p => p.payment_method === 'Cash')
+            .reduce((sum, p) => sum + (parseFloat(p.amount_paid) || 0), 0);
+            
+        const cardPayments = this.allPayments
+            .filter(p => p.payment_method && 
+                (p.payment_method.includes('Card') || 
+                 p.payment_method.includes('Credit') || 
+                 p.payment_method.includes('Debit')))
+            .reduce((sum, p) => sum + (parseFloat(p.amount_paid) || 0), 0);
+        
+        console.log("💰 Stats calculated:", {
+            totalRevenue,
+            cashPayments,
+            cardPayments,
+            allPaymentsCount: this.allPayments.length
+        });
+        
+        document.getElementById('totalRevenue').textContent = 
+            `$${totalRevenue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        
+        document.getElementById('cashPayments').textContent = 
+            `$${cashPayments.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        
+        document.getElementById('cardPayments').textContent = 
+            `$${cardPayments.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        
+        console.log("✅ Stats updated");
+    },
+    
+    // Rest of your methods remain the same...
+    renderTable() {
+        console.log("📋 Rendering table...");
+        const tbody = document.getElementById('paymentsTable');
+        
+        if (this.filteredPayments.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="9" style="text-align: center; padding: 30px; color: #95a5a6;">
+                        <i class="fas fa-credit-card fa-2x" style="margin-bottom: 10px; opacity: 0.5;"></i><br>
+                        No payments found
+                    </td>
+                </tr>
+            `;
+            console.log("ℹ️ No payments to display");
+            return;
+        }
+        
+        tbody.innerHTML = this.filteredPayments.map(p => `
+            <tr>
+                <td><strong>#${p.payment_id}</strong></td>
+                <td>
+                    <div style="font-weight: 500;">${new Date(p.payment_date).toLocaleDateString()}</div>
+                    <small style="color: #95a5a6; font-size: 12px;">
+                        ${new Date(p.payment_date).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                    </small>
+                </td>
+                <td><strong style="color: #3498db;">#${p.booking_id}</strong></td>
+                <td>
+                    <div style="font-weight: 500;">${p.customer_name || 'N/A'}</div>
+                    <small style="color: #95a5a6; font-size: 12px;">${p.customer_phone || 'No phone'}</small>
+                </td>
+                <td>${p.vehicle || 'N/A'}</td>
+                <td>
+                    <span class="method-badge method-${p.payment_method ? p.payment_method.toLowerCase().replace(' ', '-') : 'other'}">
+                        <i class="fas ${p.payment_method === 'Cash' ? 'fa-money-bill-wave' : 
+                                       p.payment_method?.includes('Card') ? 'fa-credit-card' : 
+                                       p.payment_method === 'Online' ? 'fa-globe' : 
+                                       p.payment_method === 'Bank Transfer' ? 'fa-university' : 
+                                       'fa-money-check-alt'}"></i>
+                        ${p.payment_method || 'Other'}
+                    </span>
+                </td>
+                <td><strong style="color: #27ae60;">$${parseFloat(p.amount_paid || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong></td>
+                <td><code style="background: #f8f9fa; padding: 4px 8px; border-radius: 4px; font-size: 11px;">${p.reference_number || 'N/A'}</code></td>
+                <td>
+                    <button class="btn-action btn-view" onclick="Payments.viewReceipt(${p.payment_id})" title="View Receipt">
+                        <i class="fas fa-receipt"></i>
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+        
+        console.log(`✅ Table rendered with ${this.filteredPayments.length} payments`);
+    },
+    
+    renderCharts() {
+        console.log("📊 Rendering chart...");
+        const ctx = document.getElementById('methodChart');
+        if (ctx) {
+            // Destroy existing chart
+            if (this.methodChart) {
+                this.methodChart.destroy();
+            }
+            
+            // Use paymentMethods data from API or calculate from allPayments
+            let chartData = [];
+            let chartLabels = [];
+            
+            if (this.paymentMethods && this.paymentMethods.length > 0) {
+                chartLabels = this.paymentMethods.map(m => m.payment_method || 'Other');
+                chartData = this.paymentMethods.map(m => parseFloat(m.total_amount) || 0);
+                console.log("📈 Using API payment methods data:", chartLabels.length, "methods");
+            } else {
+                // Fallback to calculating from allPayments
+                console.log("⚠️ Using fallback payment method calculation");
+                const methodData = {};
+                this.allPayments.forEach(payment => {
+                    const method = payment.payment_method || 'Other';
+                    if (!methodData[method]) {
+                        methodData[method] = 0;
+                    }
+                    methodData[method] += parseFloat(payment.amount_paid) || 0;
+                });
+                
+                chartLabels = Object.keys(methodData);
+                chartData = Object.values(methodData);
+                console.log("📈 Calculated methods:", chartLabels);
+            }
+            
+            // Create chart
+            this.methodChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: chartLabels,
+                    datasets: [{
+                        label: 'Amount ($)',
+                        data: chartData,
+                        backgroundColor: [
+                            '#3498db', '#2ecc71', '#f39c12', '#9b59b6', '#e74c3c', '#1abc9c',
+                            '#34495e', '#16a085', '#8e44ad', '#2c3e50'
+                        ],
+                        borderColor: '#fff',
+                        borderWidth: 1,
+                        borderRadius: 6,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `$${context.raw.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: {
+                                color: 'rgba(0,0,0,0.05)'
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return '$' + value.toLocaleString();
+                                }
+                            }
+                        },
+                        x: {
+                            grid: {
+                                color: 'rgba(0,0,0,0.05)'
+                            },
+                            ticks: {
+                                maxRotation: 45,
+                                minRotation: 0
+                            }
+                        }
+                    }
+                }
+            });
+            
+            console.log("✅ Chart rendered successfully");
+        }
+    },
+    
+    filterPayments() {
+        console.log("🔍 Filtering payments...");
+        const methodFilter = document.getElementById('methodFilter').value;
+        const dateFrom = document.getElementById('dateFrom').value;
+        const dateTo = document.getElementById('dateTo').value;
+        const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+        
+        this.filteredPayments = this.allPayments.filter(payment => {
+            const matchesMethod = !methodFilter || payment.payment_method === methodFilter;
+            const paymentDate = new Date(payment.payment_date).toISOString().split('T')[0];
+            const matchesDate = (!dateFrom || paymentDate >= dateFrom) && 
+                               (!dateTo || paymentDate <= dateTo);
+            const matchesSearch = !searchTerm || 
+                payment.customer_name?.toLowerCase().includes(searchTerm) ||
+                payment.vehicle?.toLowerCase().includes(searchTerm) ||
+                payment.payment_method?.toLowerCase().includes(searchTerm) ||
+                payment.reference_number?.toLowerCase().includes(searchTerm) ||
+                payment.booking_id?.toString().includes(searchTerm);
+            
+            return matchesMethod && matchesDate && matchesSearch;
+        });
+        
+        console.log(`🔍 Filtered to ${this.filteredPayments.length} payments`);
+        this.renderTable();
+    },
+    
+    // Rest of your methods...
+    viewReceipt(paymentId) {
+        const payment = this.allPayments.find(p => p.payment_id === paymentId);
+        if (!payment) {
+            this.showError('Payment not found');
+            return;
+        }
+        
+        const receiptWindow = window.open('', '_blank');
+        receiptWindow.document.write(`
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Receipt - Payment #${payment.payment_id}</title>
+                <style>
+                    body { 
+                        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+                        padding: 20px; 
+                        background: #f8f9fa;
+                    }
+                    .receipt { 
+                        max-width: 500px; 
+                        margin: 0 auto; 
+                        background: white;
+                        border-radius: 12px;
+                        padding: 30px;
+                        box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+                    }
+                    .header { 
+                        text-align: center; 
+                        margin-bottom: 25px;
+                        padding-bottom: 20px;
+                        border-bottom: 2px solid #3498db;
+                    }
+                    .company-name {
+                        font-size: 24px;
+                        font-weight: bold;
+                        color: #2c3e50;
+                        margin-bottom: 5px;
+                    }
+                    .company-tagline {
+                        color: #7f8c8d;
+                        font-size: 14px;
+                        margin-bottom: 15px;
+                    }
+                    .receipt-title {
+                        color: #3498db;
+                        font-size: 20px;
+                        margin: 15px 0;
+                    }
+                    .details { 
+                        margin: 25px 0; 
+                    }
+                    .detail-row { 
+                        display: flex; 
+                        justify-content: space-between; 
+                        margin-bottom: 12px;
+                        padding: 8px 0;
+                        border-bottom: 1px solid #eee;
+                    }
+                    .detail-row:last-child {
+                        border-bottom: none;
+                    }
+                    .detail-label {
+                        color: #7f8c8d;
+                        font-weight: 500;
+                    }
+                    .detail-value {
+                        font-weight: 600;
+                        color: #2c3e50;
+                    }
+                    .total { 
+                        font-size: 20px; 
+                        font-weight: bold; 
+                        margin-top: 25px; 
+                        padding-top: 20px; 
+                        border-top: 3px double #2c3e50;
+                    }
+                    .total-amount {
+                        color: #27ae60;
+                        font-size: 24px;
+                    }
+                    .footer { 
+                        text-align: center; 
+                        margin-top: 30px; 
+                        color: #95a5a6;
+                        font-size: 12px;
+                        padding-top: 20px;
+                        border-top: 1px solid #eee;
+                    }
+                    .watermark {
+                        position: fixed;
+                        opacity: 0.05;
+                        font-size: 80px;
+                        color: #3498db;
+                        z-index: -1;
+                        top: 50%;
+                        left: 50%;
+                        transform: translate(-50%, -50%) rotate(-45deg);
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="watermark">PAID</div>
+                <div class="receipt">
+                    <div class="header">
+                        <div class="company-name">AutoCare Service Centre</div>
+                        <div class="company-tagline">Quality Service | Reliable Maintenance</div>
+                        <div class="receipt-title">PAYMENT RECEIPT</div>
+                        <div style="color: #95a5a6; font-size: 14px;">Receipt #${payment.payment_id}</div>
+                    </div>
+                    <div class="details">
+                        <div class="detail-row">
+                            <span class="detail-label">Date:</span>
+                            <span class="detail-value">${new Date(payment.payment_date).toLocaleDateString()}</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Time:</span>
+                            <span class="detail-value">${new Date(payment.payment_date).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Booking ID:</span>
+                            <span class="detail-value">#${payment.booking_id}</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Customer:</span>
+                            <span class="detail-value">${payment.customer_name || 'N/A'}</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Vehicle:</span>
+                            <span class="detail-value">${payment.vehicle || 'N/A'}</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Payment Method:</span>
+                            <span class="detail-value">${payment.payment_method || 'N/A'}</span>
+                        </div>
+                        ${payment.reference_number ? `
+                        <div class="detail-row">
+                            <span class="detail-label">Reference:</span>
+                            <span class="detail-value">${payment.reference_number}</span>
+                        </div>
+                        ` : ''}
+                    </div>
+                    <div class="total">
+                        <div class="detail-row">
+                            <span class="detail-label">Amount Paid:</span>
+                            <span class="detail-value total-amount">
+                                $${parseFloat(payment.amount_paid || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="footer">
+                        <p>Thank you for choosing AutoCare Service Centre</p>
+                        <p>For inquiries: support@autocare.com | (123) 456-7890</p>
+                        <p style="margin-top: 10px; font-style: italic;">This is a computer generated receipt</p>
+                    </div>
+                </div>
+                <script>
+                    window.onload = function() {
+                        window.print();
+                    }
+                <\/script>
+            </body>
+            </html>
+        `);
+        receiptWindow.document.close();
+    },
+    
+    showError(message) {
+        this.showNotification(message, 'error');
+    },
+    
+    showSuccess(message) {
+        this.showNotification(message, 'success');
+    },
+    
+    showNotification(message, type) {
+        const notification = document.createElement('div');
+        notification.className = `notification notification-${type}`;
+        notification.innerHTML = `
+            <i class="fas fa-${type === 'error' ? 'exclamation-circle' : 'check-circle'}"></i>
+            <span>${message}</span>
+        `;
+        notification.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            background: ${type === 'error' ? '#f8d7da' : '#d4edda'};
+            color: ${type === 'error' ? '#721c24' : '#155724'};
+            border-radius: 6px;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            animation: slideIn 0.3s ease;
+        `;
+        
+        document.body.appendChild(notification);
+        
+        setTimeout(() => {
+            notification.remove();
+        }, 3000);
+    }
+};
+
+function openPaymentModal() {
+    document.getElementById('paymentModal').style.display = 'flex';
+    document.getElementById('payment_date').valueAsDate = new Date();
+}
+
+function closePaymentModal() {
+    document.getElementById('paymentModal').style.display = 'none';
+    document.getElementById('paymentForm').reset();
+}
+
+// Form submission
+document.getElementById('paymentForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    const formData = {
+        booking_id: parseInt(document.getElementById('booking_id').value),
+        payment_method: document.getElementById('payment_method').value,
+        amount_paid: parseFloat(document.getElementById('amount_paid').value),
+        payment_date: document.getElementById('payment_date').value || new Date().toISOString().split('T')[0]
+    };
+    
+    try {
+        const response = await fetch('/api/payments/add', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(formData)
+        });
+        
+        const result = await response.json();
+        if (result.success) {
+            Payments.showSuccess('Payment recorded successfully!');
+            closePaymentModal();
+            Payments.loadPayments();
+        } else {
+            Payments.showError(result.error || 'Failed to record payment');
+        }
+    } catch (error) {
+        Payments.showError('Error recording payment');
+    }
+});
+
+// Search with debounce
+let searchTimeout;
+document.getElementById('searchInput').addEventListener('input', (e) => {
+    clearTimeout(searchTimeout);
+    searchTimeout = setTimeout(() => {
+        Payments.filterPayments();
+    }, 300);
+});
+
+// Filter on change
+document.getElementById('methodFilter').addEventListener('change', () => Payments.filterPayments());
+
+// Date filters
+document.getElementById('dateFrom').addEventListener('change', () => Payments.filterPayments());
+document.getElementById('dateTo').addEventListener('change', () => Payments.filterPayments());
+
+// Debug button for testing
+function debugTodaySummary() {
+    console.log("🔍 Debug: Testing today's summary API...");
+    console.log("Current date:", new Date().toISOString().split('T')[0]);
+    
+    fetch('/api/reports/today-summary')
+        .then(response => {
+            console.log("API Response status:", response.status, response.statusText);
+            if (!response.ok) {
+                throw new Error(`API Error: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            console.log("API Response data:", data);
+            alert(`Today's Summary Data:\nDate: ${data.date}\nTotal Income: $${data.total_income}\nTransactions: ${data.total_transactions}`);
+        })
+        .catch(error => {
+            console.error("Debug API Error:", error);
+            alert(`API Error: ${error.message}\nCheck console for details.`);
+        });
+}
+
+// Load payments on page load
+document.addEventListener('DOMContentLoaded', function() {
+    console.log("💰 Initializing payments page...");
+    console.log("Current time:", new Date().toLocaleString());
+    Payments.loadPayments();
+    
+    // Add debug button to page header for testing
+    const header = document.querySelector('.dashboard-header');
+    const debugBtn = document.createElement('button');
+    debugBtn.className = 'btn-secondary';
+    debugBtn.style.marginLeft = '10px';
+    debugBtn.innerHTML = '<i class="fas fa-bug"></i> Debug';
+    debugBtn.onclick = debugTodaySummary;
+    debugBtn.title = "Test today's summary API";
+    header.appendChild(debugBtn);
+});
+</script>

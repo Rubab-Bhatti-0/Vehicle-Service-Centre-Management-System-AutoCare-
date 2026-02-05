@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vehicle Service Centre - Home</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">
+            <i class="fas fa-car"></i>
+            <span>AutoCare Service</span>
+        </div>
+        <div class="nav-links">
+            <a href="/"><i class="fas fa-home"></i> Home</a>
+            <a href="/dashboard"><i class="fas fa-tachometer-alt"></i> Dashboard</a>
+            <a href="/bookings"><i class="fas fa-calendar-check"></i> Bookings</a>
+            <a href="/customers"><i class="fas fa-users"></i> Customers</a>
+            <a href="/vehicles"><i class="fas fa-car"></i> Vehicles</a>
+            <a href="/mechanics"><i class="fas fa-tools"></i> Mechanics</a>
+        </div>
+        <div class="nav-user">
+            <i class="fas fa-user-circle"></i>
+            <span>Admin</span>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="hero-section">
+            <div class="hero-content">
+                <h1>Welcome to AutoCare Service Centre</h1>
+                <p>Comprehensive vehicle service management system for efficient operations</p>
+                <a href="/dashboard" class="btn-primary">
+                    <i class="fas fa-arrow-right"></i> Go to Dashboard
+                </a>
+            </div>
+            <div class="hero-image">
+                <img src="https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=800" alt="Car Service">
+            </div>
+        </div>
+
+        <div class="features-section">
+            <h2>Our Features</h2>
+            <div class="features-grid">
+                <div class="feature-card">
+                    <i class="fas fa-calendar-check"></i>
+                    <h3>Booking Management</h3>
+                    <p>Track and manage all service bookings efficiently</p>
+                </div>
+                <div class="feature-card">
+                    <i class="fas fa-users"></i>
+                    <h3>Customer Management</h3>
+                    <p>Maintain comprehensive customer records</p>
+                </div>
+                <div class="feature-card">
+                    <i class="fas fa-tools"></i>
+                    <h3>Mechanic Tracking</h3>
+                    <p>Monitor mechanic performance and availability</p>
+                </div>
+                <div class="feature-card">
+                    <i class="fas fa-car"></i>
+                    <h3>Vehicle Records</h3>
+                    <p>Complete vehicle service history</p>
+                </div>
+                <div class="feature-card">
+                    <i class="fas fa-credit-card"></i>
+                    <h3>Payment Processing</h3>
+                    <p>Handle payments and generate invoices</p>
+                </div>
+                <div class="feature-card">
+                    <i class="fas fa-chart-bar"></i>
+                    <h3>Reports & Analytics</h3>
+                    <p>Get insights with detailed reports</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='main.js') }}"></script>
+</body>
+</html>
